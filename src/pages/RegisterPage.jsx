@@ -51,6 +51,7 @@ const RegisterPage = () => {
           {loading ? 'Loading...' : 'Register'}
         </button>
         <p className="mt-4 text-center text-gray-600">Already have an account? <Link to="/login" className="text-green-500 hover:underline">Login here</Link></p>
+
       </form>
     </div>
   );

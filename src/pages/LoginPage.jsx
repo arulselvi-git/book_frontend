@@ -10,9 +10,14 @@ const LoginPage = () => {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
-    const success = await login(email, password);
-    if (success) {
-      navigate('/');
+    const userData = await login(email, password);
+    if (userData) {
+      // Redirect based on role after login
+      if (userData.role === 'admin') {
+        navigate('/admin/dashboard');
+      } else {
+        navigate('/dashboard');
+      }
     }
   };
 
@@ -40,7 +45,10 @@ const LoginPage = () => {
         <button type="submit" className="w-full p-3 bg-blue-500 hover:bg-blue-600 text-white rounded-lg font-semibold transition-colors" disabled={loading}>
           {loading ? 'Loading...' : 'Login'}
         </button>
-        <p className="mt-4 text-center text-gray-600">Don't have an account? <Link to="/register" className="text-blue-500 hover:underline">Register</Link></p>
+        <p className="mt-4 text-center text-gray-600">
+          Don't have an account? <Link to="/register" className="text-blue-500 hover:underline">Register</Link>
+        </p>
+
       </form>
     </div>
   );

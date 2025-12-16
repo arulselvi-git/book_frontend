@@ -1,4 +1,5 @@
-import React, { useContext, useState } from 'react';
+import React, { useContext, useState, useEffect } from 'react';
+import { useLocation } from 'react-router-dom';
 import { AppContext } from '../context/AppContext';
 import BookList from '../components/BookList';
 
@@ -7,25 +8,39 @@ const BooksPage = () => {
   const [search, setSearch] = useState('');
   const [selectedCategory, setSelectedCategory] = useState('');
   const [showSuggestions, setShowSuggestions] = useState(false);
+  const location = useLocation();
+
+  useEffect(() => {
+    const params = new URLSearchParams(location.search);
+    const searchParam = params.get('search');
+    const categoryParam = params.get('category');
+    
+    if (searchParam) setSearch(searchParam);
+    if (categoryParam) setSelectedCategory(categoryParam);
+  }, [location.search]);
 
   const categories = [...new Set(books.map(book => book.category))];
 
   const filteredBooks = books.filter(book => {
+    const searchLower = search.toLowerCase().trim();
+    
     const matchesSearch = search === '' || 
-                         book.title.toLowerCase().includes(search.toLowerCase()) ||
-                         book.author.toLowerCase().includes(search.toLowerCase()) ||
-                         book.category.toLowerCase().includes(search.toLowerCase());
+                         book.title?.toLowerCase().includes(searchLower) ||
+                         book.author?.toLowerCase().includes(searchLower) ||
+                         book.description?.toLowerCase().includes(searchLower) ||
+                         book.category?.toLowerCase().includes(searchLower);
     const matchesCategory = selectedCategory === '' || book.category === selectedCategory;
     return matchesSearch && matchesCategory;
   });
 
   const searchSuggestions = search ? [
     ...books.filter(book => 
-      book.title.toLowerCase().includes(search.toLowerCase()) ||
-      book.author.toLowerCase().includes(search.toLowerCase())
+      book.title?.toLowerCase().includes(search.toLowerCase()) ||
+      book.author?.toLowerCase().includes(search.toLowerCase()) ||
+      book.description?.toLowerCase().includes(search.toLowerCase())
     ).slice(0, 3),
     ...categories.filter(category => 
-      category.toLowerCase().includes(search.toLowerCase())
+      category?.toLowerCase().includes(search.toLowerCase())
     ).map(category => ({ isCategory: true, category }))
   ].slice(0, 5) : [];
 
@@ -34,11 +49,12 @@ const BooksPage = () => {
       <h1 className="text-3xl font-bold mb-6 text-gray-800">All Books</h1>
       
       <div className="mb-6">
+
         <div className="relative mb-4">
           <div className="relative">
             <input
               type="text"
-              placeholder="Search books or select category..."
+              placeholder="Search books by category"
               value={search}
               onChange={(e) => {
                 setSearch(e.target.value);
@@ -46,8 +62,23 @@ const BooksPage = () => {
               }}
               onFocus={() => setShowSuggestions(true)}
               onBlur={() => setTimeout(() => setShowSuggestions(false), 200)}
-              className="w-full p-3 pr-10 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
+              className="w-full p-3 pr-20 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
             />
+            {search && (
+              <button
+                onClick={() => {
+                  setSearch('');
+                  setSelectedCategory('');
+                  setShowSuggestions(false);
+                }}
+                className="absolute right-10 top-1/2 transform -translate-y-1/2 text-gray-500 hover:text-gray-700 p-1"
+                title="Clear search"
+              >
+                <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
+                </svg>
+              </button>
+            )}
             <button
               onClick={() => setShowSuggestions(!showSuggestions)}
               className="absolute right-3 top-1/2 transform -translate-y-1/2 text-gray-500 hover:text-gray-700"
@@ -65,7 +96,7 @@ const BooksPage = () => {
               </div>
               <div
                 className="p-3 hover:bg-blue-50 cursor-pointer border-b border-gray-100 flex items-center justify-between"
-                onClick={() => {
+                onMouseDown={() => {
                   setSelectedCategory('');
                   setSearch('');
                   setShowSuggestions(false);
@@ -83,7 +114,7 @@ const BooksPage = () => {
                 <div
                   key={category}
                   className="p-3 hover:bg-blue-50 cursor-pointer border-b border-gray-100 flex items-center justify-between"
-                  onClick={() => {
+                  onMouseDown={() => {
                     setSelectedCategory(category);
                     setSearch('');
                     setShowSuggestions(false);
@@ -122,13 +153,38 @@ const BooksPage = () => {
             </div>
           )}
         </div>
-        
 
       </div>
       
       {loading && <p className="text-center">Loading...</p>}
       {error && <p className="text-red-500 text-center">{error}</p>}
-      <BookList books={filteredBooks.slice(0, 12)} />
+      
+      {!loading && !error && filteredBooks.length === 0 && (search || selectedCategory) && (
+        <div className="text-center py-12">
+          <div className="text-6xl mb-4">📚</div>
+          <h3 className="text-xl font-semibold text-gray-700 mb-2">No books found</h3>
+          <p className="text-gray-500 mb-4">
+            {search && selectedCategory ? (
+              <>No books match "{search}" in {selectedCategory} category</>
+            ) : search ? (
+              <>No books match "{search}"</>
+            ) : (
+              <>No books found in {selectedCategory} category</>
+            )}
+          </p>
+          <button
+            onClick={() => {
+              setSearch('');
+              setSelectedCategory('');
+            }}
+            className="bg-blue-500 hover:bg-blue-600 text-white px-6 py-2 rounded-lg transition-colors"
+          >
+            View All Books
+          </button>
+        </div>
+      )}
+      
+      {filteredBooks.length > 0 && <BookList books={filteredBooks} />}
     </div>
   );
 };

@@ -1,19 +1,25 @@
 import React, { useContext, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { AppContext } from '../context/AppContext';
+import { getImageUrl } from '../utils/images';
 
 const BookCard = ({ book }) => {
-  const { user, buyBook } = useContext(AppContext);
+  const { user, buyBook, addToCart, addToWishlist, isInWishlist, isAdmin, deleteBook } = useContext(AppContext);
   const navigate = useNavigate();
   const [showBuyModal, setShowBuyModal] = useState(false);
   const [quantity, setQuantity] = useState(1);
   const [showAddressForm, setShowAddressForm] = useState(false);
   const [address, setAddress] = useState({ name: '', phone: '', address: '', city: '', pincode: '' });
+  const [paymentMethod, setPaymentMethod] = useState('cod');
 
   const handleBuy = async () => {
     if (!user) {
       alert('Please login to buy books');
       navigate('/login');
+      return;
+    }
+    if (book.stock === 0) {
+      alert('Sorry, this book is currently out of stock!');
       return;
     }
     setShowBuyModal(true);
@@ -29,31 +35,92 @@ const BookCard = ({ book }) => {
       return;
     }
     const totalAmount = book.price * quantity;
-    const success = await buyBook(book._id, quantity, address);
-    if (success) {
-      alert(`Order Confirmed Successfully!\n\nTotal Amount: ₹${totalAmount}\nQuantity: ${quantity} books\n\nYour order will be delivered to:\n${address.name}\n${address.address}, ${address.city} - ${address.pincode}`);
-      setShowBuyModal(false);
-      setShowAddressForm(false);
-      navigate('/orders');
+    const orderData = {
+      bookId: book._id,
+      quantity,
+      shippingAddress: address,
+      paymentMethod,
+      paymentStatus: paymentMethod === 'cod' ? 'unpaid' : 'paid'
+    };
+    
+    try {
+      const response = await fetch('http://localhost:5000/api/orders', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${localStorage.getItem('token')}`
+        },
+        body: JSON.stringify(orderData)
+      });
+      
+      if (response.ok) {
+        alert(`Order Confirmed Successfully!\n\nTotal Amount: ₹${totalAmount}\nQuantity: ${quantity} books\nPayment: ${paymentMethod.toUpperCase()}\n\nYour order will be delivered to:\n${address.name}\n${address.address}, ${address.city} - ${address.pincode}`);
+        setShowBuyModal(false);
+        setShowAddressForm(false);
+        navigate('/orders');
+      } else {
+        alert('Failed to place order. Please try again.');
+      }
+    } catch (error) {
+      alert('Failed to place order. Please try again.');
     }
   };
 
   return (
     <>
       <div className="bg-gradient-to-br from-white to-blue-50 border border-blue-200 rounded-lg overflow-hidden shadow-lg hover:shadow-2xl transition-all duration-300 hover:scale-105 flex flex-col h-full">
-        <img src={book.image} alt={book.title} className="w-full h-48 object-cover" />
+        <img 
+          src={getImageUrl(book.image) || `https://picsum.photos/300/400?random=${book._id}`} 
+          alt={book.title} 
+          className="w-full h-48 object-cover" 
+          onError={(e) => {
+            console.log('Image failed to load:', book.image);
+            e.target.src = `https://picsum.photos/300/400?random=${book._id}-fallback`;
+          }}
+        />
         <div className="p-4 flex flex-col flex-grow">
           <h3 className="text-xl font-bold mb-2 text-gray-800">{book.title}</h3>
           <p className="text-gray-600 mb-2">by {book.author}</p>
-          <p className="text-2xl font-bold text-green-600 my-2">₹{book.price}</p>
+          <div className="flex items-center justify-between my-2">
+            <p className="text-2xl font-bold text-green-600">₹{book.price}</p>
+            {book.stock === 0 && (
+              <span className="bg-red-100 text-red-800 text-xs font-semibold px-2 py-1 rounded">
+                Out of Stock
+              </span>
+            )}
+          </div>
           <p className="text-gray-700 text-sm mb-4 flex-grow">{book.description.substring(0, 80)}...</p>
           <div className="flex gap-2 mt-auto">
             <button onClick={() => navigate(`/books/${book._id}`)} className="flex-1 bg-gradient-to-r from-blue-500 to-blue-600 hover:from-blue-600 hover:to-blue-700 text-white py-2 px-4 rounded transition-all">
               Details
             </button>
-            <button onClick={handleBuy} className="flex-1 bg-gradient-to-r from-green-500 to-emerald-600 hover:from-green-600 hover:to-emerald-700 text-white py-2 px-4 rounded transition-all">
-              Buy Now
-            </button>
+            {user && isAdmin() ? (
+              <button 
+                onClick={async () => {
+                  if (window.confirm(`Are you sure you want to delete "${book.title}"?`)) {
+                    const success = await deleteBook(book._id);
+                    if (success) {
+                      alert('Book deleted successfully');
+                    }
+                  }
+                }}
+                className="flex-1 bg-gradient-to-r from-blue-500 to-blue-600 hover:from-blue-600 hover:to-blue-700 text-white py-2 px-4 rounded transition-all"
+              >
+                Delete
+              </button>
+            ) : !user || !isAdmin() ? (
+              <button 
+                onClick={handleBuy} 
+                disabled={book.stock === 0}
+                className={`flex-1 py-2 px-4 rounded transition-all ${
+                  book.stock === 0 
+                    ? 'bg-gray-400 text-gray-600 cursor-not-allowed' 
+                    : 'bg-gradient-to-r from-green-500 to-emerald-600 hover:from-green-600 hover:to-emerald-700 text-white'
+                }`}
+              >
+                {book.stock === 0 ? 'Out of Stock' : 'Buy Now'}
+              </button>
+            ) : null}
           </div>
         </div>
       </div>
@@ -70,13 +137,26 @@ const BookCard = ({ book }) => {
               
               <div className="space-y-4">
                 <div className="flex justify-center">
-                  <img src={book.image} alt={book.title} className="w-48 h-64 object-cover rounded-lg shadow-md" />
+                  <img 
+                    src={getImageUrl(book.image) || `https://picsum.photos/300/400?random=${book._id}`} 
+                    alt={book.title} 
+                    className="w-48 h-64 object-cover rounded-lg shadow-md" 
+                    onError={(e) => {
+                      e.target.src = `https://picsum.photos/300/400?random=${book._id}-modal`;
+                    }}
+                  />
                 </div>
                 <div className="text-center">
                   <h1 className="text-2xl font-bold mb-2 text-gray-800">{book.title}</h1>
                   <p className="text-lg text-gray-600 mb-2">by {book.author}</p>
                   <p className="text-2xl font-bold text-green-600 mb-2">₹{book.price} per book</p>
-                  {book.category && <p className="text-gray-700 mb-3"><span className="font-semibold">Category:</span> {book.category}</p>}
+                  {book.category && <p className="text-gray-700 mb-2"><span className="font-semibold">Category:</span> {book.category}</p>}
+                  <p className="text-gray-700 mb-3">
+                    <span className="font-semibold">Stock:</span> 
+                    <span className={book.stock === 0 ? 'text-red-600 font-bold' : 'text-green-600'}>
+                      {book.stock === 0 ? 'Out of Stock' : `${book.stock} available`}
+                    </span>
+                  </p>
                   <p className="text-sm leading-relaxed text-gray-700 mb-4">{book.description}</p>
                 </div>
                 
@@ -92,6 +172,7 @@ const BookCard = ({ book }) => {
                   </div>
                 </div>
                 
+                {/* Buy Now Button */}
                 <button onClick={handleBuyClick} className="w-full px-6 py-3 bg-gradient-to-r from-green-500 to-emerald-600 hover:from-green-600 hover:to-emerald-700 text-white rounded-lg text-lg font-semibold transition-all shadow-lg hover:shadow-xl">
                   Buy Now - ₹{book.price * quantity}
                 </button>
@@ -125,13 +206,125 @@ const BookCard = ({ book }) => {
               </div>
             </div>
 
+            <h3 className="text-xl font-bold mb-4 mt-6 text-gray-800">Payment Method:</h3>
+            <div className="space-y-3">
+              <label className="flex items-center p-3 border border-gray-300 rounded-lg hover:bg-gray-50 cursor-pointer">
+                <input
+                  type="radio"
+                  name="payment"
+                  value="cod"
+                  checked={paymentMethod === 'cod'}
+                  onChange={(e) => setPaymentMethod(e.target.value)}
+                  className="mr-3"
+                />
+                <span className="font-semibold">💵 Cash on Delivery (COD)</span>
+              </label>
+              <label className="flex items-center p-3 border border-gray-300 rounded-lg hover:bg-gray-50 cursor-pointer">
+                <input
+                  type="radio"
+                  name="payment"
+                  value="upi"
+                  checked={paymentMethod === 'upi'}
+                  onChange={(e) => setPaymentMethod(e.target.value)}
+                  className="mr-3"
+                />
+                <span className="font-semibold">📱 UPI Payment</span>
+              </label>
+              <label className="flex items-center p-3 border border-gray-300 rounded-lg hover:bg-gray-50 cursor-pointer">
+                <input
+                  type="radio"
+                  name="payment"
+                  value="gpay"
+                  checked={paymentMethod === 'gpay'}
+                  onChange={(e) => setPaymentMethod(e.target.value)}
+                  className="mr-3"
+                />
+                <span className="font-semibold">🟢 Google Pay</span>
+              </label>
+            </div>
+
+            {/* UPI Payment Options */}
+            {(paymentMethod === 'upi' || paymentMethod === 'gpay') && (
+              <div className="mt-4 p-4 bg-blue-50 border border-blue-200 rounded-lg">
+                <h4 className="font-bold mb-3 text-blue-800">Choose UPI Payment Option:</h4>
+                <div className="space-y-3">
+                  <button 
+                    onClick={() => {
+                      // Simulate QR Code scanning
+                      alert('📱 QR Code Scanner\n\nScan the QR code with your UPI app to pay ₹' + (book.price * quantity));
+                      setTimeout(() => {
+                        const success = Math.random() > 0.2; // 80% success rate
+                        if (success) {
+                          alert('✅ Payment Successful!\nTransaction ID: UPI' + Date.now());
+                          handleConfirmOrder();
+                        } else {
+                          alert('❌ Payment Failed!\nPlease try again or use a different payment method.');
+                        }
+                      }, 2000);
+                    }}
+                    className="w-full p-3 bg-blue-500 hover:bg-blue-600 text-white rounded-lg font-semibold transition-colors"
+                  >
+                    📱 Scan QR Code - Pay ₹{book.price * quantity}
+                  </button>
+                  
+                  <div className="text-center text-gray-500">OR</div>
+                  
+                  <div className="space-y-2">
+                    <input 
+                      type="text" 
+                      placeholder="Enter UPI ID (e.g., user@paytm)" 
+                      className="w-full p-3 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
+                      onKeyPress={(e) => {
+                        if (e.key === 'Enter' && e.target.value.includes('@')) {
+                          alert('💳 UPI Payment Initiated\n\nUPI ID: ' + e.target.value + '\nAmount: ₹' + (book.price * quantity));
+                          setTimeout(() => {
+                            const success = Math.random() > 0.2;
+                            if (success) {
+                              alert('✅ Payment Successful!\nTransaction ID: UPI' + Date.now());
+                              handleConfirmOrder();
+                            } else {
+                              alert('❌ Payment Failed!\nPlease check your UPI ID and try again.');
+                            }
+                          }, 2000);
+                        }
+                      }}
+                    />
+                    <button 
+                      onClick={(e) => {
+                        const input = e.target.previousElementSibling;
+                        if (input.value.includes('@')) {
+                          alert('💳 UPI Payment Initiated\n\nUPI ID: ' + input.value + '\nAmount: ₹' + (book.price * quantity));
+                          setTimeout(() => {
+                            const success = Math.random() > 0.2;
+                            if (success) {
+                              alert('✅ Payment Successful!\nTransaction ID: UPI' + Date.now());
+                              handleConfirmOrder();
+                            } else {
+                              alert('❌ Payment Failed!\nPlease check your UPI ID and try again.');
+                            }
+                          }, 2000);
+                        } else {
+                          alert('Please enter a valid UPI ID');
+                        }
+                      }}
+                      className="w-full p-3 bg-green-500 hover:bg-green-600 text-white rounded-lg font-semibold transition-colors"
+                    >
+                      💳 Pay with UPI ID - ₹{book.price * quantity}
+                    </button>
+                  </div>
+                </div>
+              </div>
+            )}
+
             <div className="flex gap-4 mt-6">
               <button onClick={() => setShowAddressForm(false)} className="flex-1 px-6 py-3 bg-gray-300 hover:bg-gray-400 text-gray-800 rounded-lg font-semibold transition-colors">
                 Cancel
               </button>
-              <button onClick={handleConfirmOrder} className="flex-1 px-6 py-3 bg-gradient-to-r from-green-500 to-emerald-600 hover:from-green-600 hover:to-emerald-700 text-white rounded-lg font-semibold transition-all">
-                Confirm Order
-              </button>
+              {paymentMethod === 'cod' && (
+                <button onClick={handleConfirmOrder} className="flex-1 px-6 py-3 bg-gradient-to-r from-green-500 to-emerald-600 hover:from-green-600 hover:to-emerald-700 text-white rounded-lg font-semibold transition-all">
+                  Confirm COD Order
+                </button>
+              )}
             </div>
           </div>
         </div>
